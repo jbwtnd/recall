@@ -1,0 +1,20 @@
+name: Windows
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./windows/build.ps1
+      - name: Verify desktop search with isolated data
+        run: |
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/RecallTest"
+          $p=Start-Process dist/Recall.exe -ArgumentList '--test' -PassThru
+          if (!$p.WaitForExit(20000) -or $p.ExitCode -ne 0) {throw "Desktop test failed"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Recall-Windows
+          path: Recall-Windows-x64.zip

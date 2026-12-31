@@ -1,0 +1,6 @@
+target/
+dist/
+local.sh
+*.sqlite*
+*.zip
+.DS_Store
