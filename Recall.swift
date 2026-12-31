@@ -107,6 +107,27 @@ final class BuiltInCapture: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
     let store = Store()
     @Published var moreAvailable = false
     @Published var rows = [Note]()
+    struct Overview: Decodable {let lines:[String]}
+    struct Context: Decodable {let text:String}
+    @Published var section = 0 { didSet {query = ""} }
+    @Published var selectedDay = Date() { didSet { refresh() } }
+    @Published var summary = [String]()
+    @Published var focus:Note?
+    @Published var conversation = ""
+    func show(_ row:Note){
+        do{
+            let data = try store.call("context",["id":row.id])
+            conversation = try JSONDecoder().decode(Context.self,from:data).text
+            focus = row
+        }catch{self.error=error.localizedDescription}
+    }
+    func remove(_ row:Note){
+        do{
+            _ = try store.call("delete",["id":row.id])
+            focus=nil
+            refresh()
+        }catch{self.error=error.localizedDescription}
+    }
     @Published var query = "" { didSet { refresh() } }
     @Published var active = false
     @Published var busy = false
@@ -127,7 +148,15 @@ final class BuiltInCapture: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
     init(){refresh()}
     func refresh(more:Bool = false){
         do {
-            let data = try store.call("list",["query":query,"offset":more ? rows.count : 0,"limit":101])
+            let day = section == 1 || !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? "" : String(formatter.string(from:section == 0 ? Date() : selectedDay).prefix(10))
+            if !more {
+                if day.isEmpty {summary=[]}
+                else {
+                    let overview=try store.call("overview",["day":day])
+                    summary=try JSONDecoder().decode(Overview.self,from:overview).lines
+                }
+            }
+            let data = try store.call("list",["from":day,"to":day,"query":query,"offset":more ? rows.count : 0,"limit":101])
             let result = try JSONDecoder().decode([Note].self,from:data)
             moreAvailable = result.count > 100
             rows = (more ? rows : []) + Array(result.prefix(100))
@@ -241,6 +270,30 @@ final class BuiltInCapture: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
 
 struct Home:View {
     @ObservedObject var journal:Journal
+    @State private var confirmRemoval = false
+    @State private var showCalendar = false
+    private var dashboard: some View {
+        VStack(alignment:.leading,spacing:12){
+            ForEach(Array(journal.summary.enumerated()),id: \.offset){ i,line in
+                Text(line).font(i==0 ? .headline : .callout).foregroundStyle(i==0 ? Color.primary : Color.secondary).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(16).background(Color.blue.opacity(0.07),in:RoundedRectangle(cornerRadius:16))
+    }
+    private func detail(_ note:Note)->some View {
+        VStack(alignment:.leading,spacing:16){
+            Text("conversation").font(.title2.bold())
+            Text("Two minutes either side · ▶ marks the selected segment").foregroundStyle(.secondary)
+            ScrollView {Text(journal.conversation).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}
+            HStack{
+                Button("Delete marked segment",role:.destructive){confirmRemoval=true}
+                Spacer()
+                Button("Done"){journal.focus=nil}.keyboardShortcut(.defaultAction)
+            }
+        }.padding(22).frame(width:480,height:450)
+        .confirmationDialog("Permanently delete the marked segment?",isPresented:$confirmRemoval,titleVisibility:.visible){
+            Button("Delete segment",role:.destructive){journal.remove(note)}
+        }
+    }
     var body:some View {
         VStack(spacing:20) {
             HStack {
@@ -261,6 +314,18 @@ struct Home:View {
                 TextField("search a word or phrase",text:$journal.query).textFieldStyle(.plain)
                 if !journal.query.isEmpty {Button {journal.query=""} label:{Image(systemName:"xmark.circle.fill")}.buttonStyle(.plain)}
             }.font(.system(size:15)).padding(14).background(.primary.opacity(0.05),in:RoundedRectangle(cornerRadius:14))
+            Picker("Browse",selection:$journal.section){
+                Text("Today").tag(0)
+                Text("Timeline").tag(1)
+                Text("Calendar").tag(2)
+            }.pickerStyle(.segmented).labelsHidden()
+            if journal.section == 2 && journal.query.isEmpty {
+                HStack {
+                    Button {journal.selectedDay=Calendar.current.date(byAdding:.day,value:-1,to:journal.selectedDay)!} label:{Image(systemName:"chevron.left")}
+                    Button(journal.selectedDay.formatted(date:.long,time:.omitted)){showCalendar=true}.popover(isPresented:$showCalendar){DatePicker("Day",selection:$journal.selectedDay,displayedComponents:.date).datePickerStyle(.graphical).labelsHidden().padding()}
+                    Button {journal.selectedDay=Calendar.current.date(byAdding:.day,value:1,to:journal.selectedDay)!} label:{Image(systemName:"chevron.right")}
+                }
+            }
             if journal.rows.isEmpty {
                 Spacer()
                 VStack(spacing:12) {
@@ -272,12 +337,18 @@ struct Home:View {
             } else {
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:14){
+                        if !journal.summary.isEmpty {dashboard}
                         if !journal.query.isEmpty {
                             Text(String(journal.rows.count) + (journal.moreAvailable ? "+" : "") + (journal.rows.count == 1 ? " occurrence" : " occurrences") + " · newest first").font(.headline)
                         }
                         ForEach(Array(journal.rows.enumerated()),id: \.offset){ _,row in
-                            Text(row.stamp).font(.system(.caption,design:.monospaced)).foregroundStyle(.secondary)
-                            (Text(row.before ?? row.text) + Text(row.hit ?? "").bold().foregroundColor(.blue) + Text(row.after ?? "")).font(.system(size:15)).textSelection(.enabled).lineSpacing(4).fixedSize(horizontal:false,vertical:true)
+                            VStack(alignment:.leading,spacing:6){
+                            HStack{Text(row.stamp).font(.system(.caption,design:.monospaced)).foregroundStyle(.secondary)
+                            Spacer()
+                            Image(systemName:"chevron.right").foregroundStyle(.tertiary)
+                            }
+                            (Text(row.before ?? row.text) + Text(row.hit ?? "").bold().foregroundColor(.blue) + Text(row.after ?? "")).font(.system(size:15)).lineSpacing(4).fixedSize(horizontal:false,vertical:true)
+                            }.contentShape(Rectangle()).onTapGesture {journal.show(row)}
                             Divider()
                         }
                         if journal.moreAvailable {Button("Show earlier"){journal.refresh(more:true)}}
@@ -292,7 +363,9 @@ struct Home:View {
                     NSPasteboard.general.setString(Bundle.main.url(forAuxiliaryExecutable:"recall-mcp")!.path,forType:.string)
                 }.buttonStyle(.link)
             }.font(.callout)
-        }.padding(26).frame(minWidth:470,minHeight:450).background(Color(nsColor:.textBackgroundColor),in:RoundedRectangle(cornerRadius:24)).padding(14)
+        }.padding(26).frame(minWidth:470,minHeight:550).background(Color(nsColor:.textBackgroundColor),in:RoundedRectangle(cornerRadius:24)).padding(14)
+        .sheet(item:$journal.focus){note in detail(note)}
+        .onReceive(NotificationCenter.default.publisher(for:.NSCalendarDayChanged)){ _ in journal.refresh() }
     }
 }
 @main struct RecallApp:App {
@@ -301,7 +374,7 @@ struct Home:View {
     var body:some Scene {
         Window("Recall",id:"home"){
             Home(journal:j)
-        }.defaultSize(width:580,height:610).windowStyle(.hiddenTitleBar)
+        }.defaultSize(width:620,height:730).windowStyle(.hiddenTitleBar)
         MenuBarExtra {
             Button("Open Recall"){open(id:"home");NSApp.activate(ignoringOtherApps:true)}
             Button(j.active ? "Pause" : "Start listening"){j.toggle()}.disabled(j.busy)
