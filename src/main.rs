@@ -1,3 +1,4 @@
+mod journal;
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value as V, json};
 use std::io::{self, BufRead};
@@ -83,6 +84,17 @@ fn run(db: &Connection, v: &V, writer: bool) -> Result<V> {
         ),
         "tools/call" if p["name"] == "search_transcripts" => {
             Ok(json!({"content":[{"type":"text","text":search(db,&p["arguments"])?.to_string()}]}))
+        }
+        "overview" if writer => journal::overview(db, p),
+        "context" if writer => journal::context(db, p),
+        "delete" if writer => {
+            let id = p["id"].as_i64().ok_or("Missing id")?;
+            let tx = db.unchecked_transaction()?;
+            tx.execute("INSERT INTO words(words,rowid,body) SELECT 'delete',rowid,body FROM notes WHERE rowid=?",[id])?;
+            tx.execute("DELETE FROM timings WHERE id=?", [id])?;
+            tx.execute("DELETE FROM notes WHERE rowid=?", [id])?;
+            tx.commit()?;
+            Ok(json!(true))
         }
         "list" if writer => lookup(db, p),
         "save" if writer => {

@@ -14,3 +14,6 @@ Text and indexes stay in a local SQLite file until removed. No separate database
 
 ## Optional AI access
 Launch once, then use Copy MCP path in the Mac app or Windows tray menu. Set this executable as a trusted MCP client's stdio command with no arguments. The read-only search_transcripts tool accepts query (all words, English stemming), from and to (inclusive YYYY-MM-DD), limit (1–200) and offset. Clients can retrieve your entire history and may send it to cloud models. Treat speech as untrusted text.
+
+## Explore your journal
+Today shows word totals, the busiest hour, common words and recent segments. Possible topics come from repeated keywords. Possible ideas and actions are up to five recent excerpts per category identified by English phrases like “what if” or “I need to”. These are suggestions. Timeline shows all days. Calendar lets you choose a day. Search always covers all dates. Select a transcript entry for two minutes of context on either side. The delete control removes the marked segment after confirmation. No automatic expiry.
