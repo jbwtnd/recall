@@ -35,7 +35,7 @@ class Recall : Form {
     void LoadRows(bool more) {
         try {
             if(!more){list.Clear();offset=0;}
-            var rows=(object[])Call("list",new {query=query.Text,offset=offset,limit=101});
+            var rows=((System.Collections.IEnumerable)Call("list",new {query=query.Text,offset=offset,limit=101})).Cast<Dictionary<string,object>>().ToArray();
             earlier.Visible=rows.Length>100;
             foreach(var r in rows.Take(100)) {
                 var row=(Dictionary<string,object>)r;
@@ -53,7 +53,7 @@ class Recall : Form {
             }
             if(offset==0)list.Text=query.Text.Length==0?"Your transcripts will appear here.":"No matching words.";
             if(!more){list.Select(0,0);list.ScrollToCaret();}
-        } catch(Exception e){status.Text=e.Message;}
+        } catch(Exception e){status.Text=e.ToString();}
     }
     void Stop(){
         var old=speech;speech=null;
@@ -110,14 +110,20 @@ class Recall : Form {
         LoadRows(false);
     }
     [STAThread] static void Main(string[] args){
+        try {
         Application.EnableVisualStyles();
         var window=new Recall();
         if(args.Contains("--test")){
             window.Call("save",new {stamp="2026-12-30 11:12:13",text="Cat catapult cat"});
             window.query.Text="cat";
-            if(window.offset!=2)Environment.Exit(1);
+            if(window.offset!=2) throw new Exception(window.status.Text+" count="+window.offset);
             window.db.StandardInput.Close();window.tray.Dispose();return;
         }
         Application.Run(window);
+        }catch(Exception e){
+            if(args.Contains("--test"))File.WriteAllText("error.log",e.ToString());
+            else MessageBox.Show(e.Message,"Recall");
+            Environment.Exit(1);
+        }
     }
 }

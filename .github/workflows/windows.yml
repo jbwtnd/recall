@@ -13,7 +13,7 @@ jobs:
         run: |
           $env:LOCALAPPDATA="$env:RUNNER_TEMP/RecallTest"
           $p=Start-Process dist/Recall.exe -ArgumentList '--test' -PassThru
-          if (!$p.WaitForExit(20000) -or $p.ExitCode -ne 0) {throw "Desktop test failed"}
+          if (!$p.WaitForExit(20000) -or $p.ExitCode -ne 0) {Get-ChildItem -Recurse -Filter error.log | Get-Content; throw "Desktop test failed $($p.ExitCode)"}
       - uses: actions/upload-artifact@v4
         with:
           name: Recall-Windows
